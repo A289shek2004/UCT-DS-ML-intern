@@ -1,0 +1,19 @@
+👩‍🎓 Simplified Internship Feedback
+
+Hello everyone,
+
+I am happy to share my experience of the 6-week internship with Upskill Campus and UniConverge Technologies Pvt. Ltd.
+
+During this internship, I got the chance to work on three projects in predictive maintenance:
+
+Turbofan Engine RUL Prediction (NASA C-MAPSS): I learned how to predict the remaining life of aircraft engines using sensor data. I built models like LSTM and GRU and even deployed one on a Streamlit dashboard for live predictions.
+
+Bearing Lifetime Prediction (IMS Dataset): I worked with vibration data from bearings, used techniques like FFT and wavelet transforms, and built models to predict how long they can run before failure.
+
+Gearbox Fault Diagnosis: Here I focused on finding gearbox faults using vibration data. I extracted features and applied machine learning models to classify different types of faults.
+
+These projects helped me improve in data preprocessing, feature extraction, deep learning, and model evaluation. I also faced challenges like working with large datasets and tuning models, but solving them made me more confident.
+
+Overall, this internship was a great learning journey. It gave me practical exposure to real-world AI projects and boosted my confidence to apply my knowledge in industry. I really thank my mentors and the team for their guidance and support.
+
+Thank you!

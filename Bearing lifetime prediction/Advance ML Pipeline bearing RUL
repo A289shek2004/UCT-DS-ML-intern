@@ -1,0 +1,655 @@
+"""
+Advanced Machine Learning Pipeline for Bearing Remaining Useful Life (RUL) Prediction
+=====================================================================================
+"""
+
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.model_selection import TimeSeriesSplit, GridSearchCV
+from sklearn.preprocessing import StandardScaler, MinMaxScaler
+from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
+from sklearn.svm import SVR
+from sklearn.neural_network import MLPRegressor
+from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
+import xgboost as xgb
+import lightgbm as lgb
+from scipy.stats import pearsonr
+import warnings
+warnings.filterwarnings('ignore')
+
+class BearingRULPipeline:
+    def __init__(self):
+        self.models = {}
+        self.scalers = {}
+        self.feature_selectors = {}
+        self.results = {}
+        
+    def create_rul_labels(self, features_df, method='linear_degradation'):
+        """Create RUL labels using different strategies"""
+        rul_data = []
+        
+        for bearing in features_df['bearing'].unique():
+            bearing_data = features_df[features_df['bearing'] == bearing].sort_values('timestamp').reset_index(drop=True)
+            n_samples = len(bearing_data)
+            
+            if method == 'linear_degradation':
+                # Simple linear degradation: RUL decreases linearly from max to 0
+                rul = np.linspace(n_samples, 0, n_samples)
+                
+            elif method == 'exponential_degradation':
+                # Exponential degradation model
+                t = np.linspace(0, 1, n_samples)
+                rul = n_samples * np.exp(-3 * t)
+                
+            elif method == 'piecewise_linear':
+                # Piecewise linear: stable period + degradation period
+                stable_period = int(0.7 * n_samples)  # 70% stable
+                stable_rul = np.full(stable_period, n_samples)
+                degrade_rul = np.linspace(n_samples, 0, n_samples - stable_period)
+                rul = np.concatenate([stable_rul, degrade_rul])
+                
+            elif method == 'health_indicator_based':
+                # RUL based on health indicator degradation
+                hi_values = self._calculate_health_indicator(bearing_data)
+                # Normalize health indicator (0 = healthy, 1 = failed)
+                hi_normalized = (hi_values - np.min(hi_values)) / (np.max(hi_values) - np.min(hi_values))
+                # RUL inversely proportional to health indicator
+                rul = n_samples * (1 - hi_normalized)
+                
+            # Add RUL to bearing data
+            bearing_data_copy = bearing_data.copy()
+            bearing_data_copy['rul'] = rul
+            rul_data.append(bearing_data_copy)
+        
+        return pd.concat(rul_data, ignore_index=True)
+    
+    def _calculate_health_indicator(self, bearing_data):
+        """Calculate composite health indicator"""
+        # Use RMS as primary indicator (can be enhanced)
+        rms_values = bearing_data['rms'].values
+        # Smooth the values to reduce noise
+        from scipy.signal import savgol_filter
+        smoothed_rms = savgol_filter(rms_values, window_length=min(21, len(rms_values)//4*2+1), polyorder=3)
+        return smoothed_rms
+    
+    def prepare_features(self, features_df, target_col='rul'):
+        """Prepare features for machine learning"""
+        # Remove non-feature columns
+        exclude_cols = ['timestamp', 'file_index', 'channel', 'bearing', target_col]
+        feature_cols = [col for col in features_df.columns if col not in exclude_cols]
+        
+        X = features_df[feature_cols].copy()
+        y = features_df[target_col].copy()
+        
+        # Handle missing values
+        X = X.fillna(X.median())
+        
+        # Remove constant features
+        constant_features = X.columns[X.std() == 0]
+        X = X.drop(columns=constant_features)
+        
+        print(f"Features prepared: {X.shape[1]} features, {X.shape[0]} samples")
+        print(f"Removed {len(constant_features)} constant features")
+        
+        return X, y, X.columns.tolist()
+    
+    def feature_selection(self, X, y, method='correlation', k=20):
+        """Select most relevant features"""
+        from sklearn.feature_selection import SelectKBest, f_regression, RFE
+        from sklearn.ensemble import RandomForestRegressor
+        
+        if method == 'correlation':
+            # Select features with highest correlation to target
+            correlations = []
+            for col in X.columns:
+                corr, _ = pearsonr(X[col], y)
+                correlations.append(abs(corr))
+            
+            feature_scores = pd.DataFrame({
+                'feature': X.columns,
+                'correlation': correlations
+            }).sort_values('correlation', ascending=False)
+            
+            selected_features = feature_scores.head(k)['feature'].tolist()
+            
+        elif method == 'f_regression':
+            selector = SelectKBest(score_func=f_regression, k=k)
+            X_selected = selector.fit_transform(X, y)
+            selected_features = X.columns[selector.get_support()].tolist()
+            
+        elif method == 'rfe':
+            rf = RandomForestRegressor(n_estimators=50, random_state=42)
+            selector = RFE(rf, n_features_to_select=k)
+            selector.fit(X, y)
+            selected_features = X.columns[selector.get_support()].tolist()
+            
+        print(f"Selected {len(selected_features)} features using {method}")
+        return selected_features
+    
+    def create_models(self):
+        """Create different ML models for RUL prediction"""
+        models = {
+            'Random Forest': RandomForestRegressor(
+                n_estimators=100,
+                max_depth=10,
+                min_samples_split=5,
+                random_state=42
+            ),
+            
+            'XGBoost': xgb.XGBRegressor(
+                n_estimators=100,
+                max_depth=6,
+                learning_rate=0.1,
+                subsample=0.8,
+                random_state=42
+            ),
+            
+            'LightGBM': lgb.LGBMRegressor(
+                n_estimators=100,
+                max_depth=6,
+                learning_rate=0.1,
+                subsample=0.8,
+                random_state=42,
+                verbose=-1
+            ),
+            
+            'SVR': SVR(
+                kernel='rbf',
+                C=100,
+                gamma='scale',
+                epsilon=0.1
+            ),
+            
+            'Gradient Boosting': GradientBoostingRegressor(
+                n_estimators=100,
+                max_depth=6,
+                learning_rate=0.1,
+                subsample=0.8,
+                random_state=42
+            ),
+            
+            'Neural Network': MLPRegressor(
+                hidden_layer_sizes=(100, 50),
+                activation='relu',
+                solver='adam',
+                alpha=0.001,
+                max_iter=500,
+                random_state=42
+            )
+        }
+        
+        return models
+    
+    def time_series_cv_evaluation(self, X, y, models, n_splits=5):
+        """Evaluate models using time series cross-validation"""
+        tscv = TimeSeriesSplit(n_splits=n_splits)
+        results = {}
+        
+        for model_name, model in models.items():
+            print(f"\nEvaluating {model_name}...")
+            
+            fold_scores = {
+                'rmse': [],
+                'mae': [],
+                'r2': [],
+                'mape': []
+            }
+            
+            for fold, (train_idx, test_idx) in enumerate(tscv.split(X)):
+                X_train, X_test = X.iloc[train_idx], X.iloc[test_idx]
+                y_train, y_test = y.iloc[train_idx], y.iloc[test_idx]
+                
+                # Scale features
+                scaler = StandardScaler()
+                X_train_scaled = scaler.fit_transform(X_train)
+                X_test_scaled = scaler.transform(X_test)
+                
+                # Train model
+                model.fit(X_train_scaled, y_train)
+                
+                # Predict
+                y_pred = model.predict(X_test_scaled)
+                
+                # Calculate metrics
+                rmse = np.sqrt(mean_squared_error(y_test, y_pred))
+                mae = mean_absolute_error(y_test, y_pred)
+                r2 = r2_score(y_test, y_pred)
+                mape = np.mean(np.abs((y_test - y_pred) / y_test)) * 100
+                
+                fold_scores['rmse'].append(rmse)
+                fold_scores['mae'].append(mae)
+                fold_scores['r2'].append(r2)
+                fold_scores['mape'].append(mape)
+                
+                print(f"  Fold {fold+1}: RMSE={rmse:.2f}, MAE={mae:.2f}, R²={r2:.3f}, MAPE={mape:.1f}%")
+            
+            # Calculate mean and std across folds
+            results[model_name] = {
+                'rmse_mean': np.mean(fold_scores['rmse']),
+                'rmse_std': np.std(fold_scores['rmse']),
+                'mae_mean': np.mean(fold_scores['mae']),
+                'mae_std': np.std(fold_scores['mae']),
+                'r2_mean': np.mean(fold_scores['r2']),
+                'r2_std': np.std(fold_scores['r2']),
+                'mape_mean': np.mean(fold_scores['mape']),
+                'mape_std': np.std(fold_scores['mape'])
+            }
+            
+            print(f"  Average: RMSE={results[model_name]['rmse_mean']:.2f}±{results[model_name]['rmse_std']:.2f}")
+            print(f"          MAE={results[model_name]['mae_mean']:.2f}±{results[model_name]['mae_std']:.2f}")
+            print(f"          R²={results[model_name]['r2_mean']:.3f}±{results[model_name]['r2_std']:.3f}")
+        
+        return results
+    
+    def hyperparameter_tuning(self, X, y, model_type='xgboost'):
+        """Perform hyperparameter tuning for best model"""
+        if model_type == 'xgboost':
+            param_grid = {
+                'n_estimators': [50, 100, 200],
+                'max_depth': [3, 6, 9],
+                'learning_rate': [0.01, 0.1, 0.2],
+                'subsample': [0.8, 1.0]
+            }
+            model = xgb.XGBRegressor(random_state=42)
+            
+        elif model_type == 'random_forest':
+            param_grid = {
+                'n_estimators': [50, 100, 200],
+                'max_depth': [5, 10, 15, None],
+                'min_samples_split': [2, 5, 10],
+                'min_samples_leaf': [1, 2, 4]
+            }
+            model = RandomForestRegressor(random_state=42)
+        
+        # Use TimeSeriesSplit for CV
+        tscv = TimeSeriesSplit(n_splits=3)
+        
+        # Scale features
+        scaler = StandardScaler()
+        X_scaled = scaler.fit_transform(X)
+        
+        # Grid search
+        grid_search = GridSearchCV(
+            model,
+            param_grid,
+            cv=tscv,
+            scoring='neg_mean_squared_error',
+            n_jobs=-1,
+            verbose=1
+        )
+        
+        print(f"Tuning hyperparameters for {model_type}...")
+        grid_search.fit(X_scaled, y)
+        
+        print(f"Best parameters: {grid_search.best_params_}")
+        print(f"Best CV score (RMSE): {np.sqrt(-grid_search.best_score_):.2f}")
+        
+        return grid_search.best_estimator_, grid_search.best_params_
+    
+    def train_final_model(self, X, y, model, feature_names):
+        """Train final model on all data"""
+        # Scale features
+        scaler = StandardScaler()
+        X_scaled = scaler.fit_transform(X)
+        
+        # Train model
+        model.fit(X_scaled, y)
+        
+        # Store model and scaler
+        self.models['final_model'] = model
+        self.scalers['final_scaler'] = scaler
+        
+        # Feature importance (if available)
+        if hasattr(model, 'feature_importances_'):
+            importance_df = pd.DataFrame({
+                'feature': feature_names,
+                'importance': model.feature_importances_
+            }).sort_values('importance', ascending=False)
+            
+            # Plot feature importance
+            plt.figure(figsize=(10, 8))
+            top_features = importance_df.head(20)
+            plt.barh(range(len(top_features)), top_features['importance'])
+            plt.yticks(range(len(top_features)), top_features['feature'])
+            plt.xlabel('Feature Importance')
+            plt.title('Top 20 Feature Importances')
+            plt.gca().invert_yaxis()
+            plt.tight_layout()
+            plt.show()
+            
+            return importance_df
+        
+        return None
+    
+    def predict_rul(self, X_new):
+        """Predict RUL for new data"""
+        if 'final_model' not in self.models:
+            raise ValueError("No trained model found. Train model first.")
+        
+        # Scale features
+        X_scaled = self.scalers['final_scaler'].transform(X_new)
+        
+        # Predict
+        predictions = self.models['final_model'].predict(X_scaled)
+        
+        return predictions
+    
+    def plot_results_comparison(self, results_dict):
+        """Plot comparison of different models"""
+        models = list(results_dict.keys())
+        rmse_means = [results_dict[model]['rmse_mean'] for model in models]
+        rmse_stds = [results_dict[model]['rmse_std'] for model in models]
+        mae_means = [results_dict[model]['mae_mean'] for model in models]
+        r2_means = [results_dict[model]['r2_mean'] for model in models]
+        
+        fig, axes = plt.subplots(1, 3, figsize=(18, 5))
+        
+        # RMSE comparison
+        axes[0].bar(models, rmse_means, yerr=rmse_stds, capsize=5)
+        axes[0].set_title('RMSE Comparison')
+        axes[0].set_ylabel('RMSE')
+        axes[0].tick_params(axis='x', rotation=45)
+        
+        # MAE comparison
+        axes[1].bar(models, mae_means, color='orange')
+        axes[1].set_title('MAE Comparison')
+        axes[1].set_ylabel('MAE')
+        axes[1].tick_params(axis='x', rotation=45)
+        
+        # R² comparison
+        axes[2].bar(models, r2_means, color='green')
+        axes[2].set_title('R² Comparison')
+        axes[2].set_ylabel('R²')
+        axes[2].tick_params(axis='x', rotation=45)
+        
+        plt.tight_layout()
+        plt.show()
+    
+    def plot_prediction_analysis(self, X_test, y_test, model_name='Final Model'):
+        """Plot prediction vs actual analysis"""
+        y_pred = self.predict_rul(X_test)
+        
+        fig, axes = plt.subplots(2, 2, figsize=(15, 10))
+        fig.suptitle(f'{model_name} - Prediction Analysis', fontsize=16)
+        
+        # Prediction vs Actual scatter plot
+        axes[0,0].scatter(y_test, y_pred, alpha=0.6)
+        axes[0,0].plot([y_test.min(), y_test.max()], [y_test.min(), y_test.max()], 'r--', lw=2)
+        axes[0,0].set_xlabel('Actual RUL')
+        axes[0,0].set_ylabel('Predicted RUL')
+        axes[0,0].set_title('Predicted vs Actual')
+        
+        # Residuals plot
+        residuals = y_test - y_pred
+        axes[0,1].scatter(y_pred, residuals, alpha=0.6)
+        axes[0,1].axhline(y=0, color='r', linestyle='--')
+        axes[0,1].set_xlabel('Predicted RUL')
+        axes[0,1].set_ylabel('Residuals')
+        axes[0,1].set_title('Residuals Plot')
+        
+        # Time series of predictions
+        axes[1,0].plot(y_test.values, label='Actual', linewidth=2)
+        axes[1,0].plot(y_pred, label='Predicted', linewidth=2, alpha=0.8)
+        axes[1,0].set_xlabel('Time Index')
+        axes[1,0].set_ylabel('RUL')
+        axes[1,0].set_title('RUL Time Series')
+        axes[1,0].legend()
+        
+        # Error distribution
+        axes[1,1].hist(residuals, bins=30, alpha=0.7)
+        axes[1,1].set_xlabel('Residuals')
+        axes[1,1].set_ylabel('Frequency')
+        axes[1,1].set_title('Residual Distribution')
+        axes[1,1].axvline(x=0, color='r', linestyle='--')
+        
+        plt.tight_layout()
+        plt.show()
+        
+        # Calculate and print metrics
+        rmse = np.sqrt(mean_squared_error(y_test, y_pred))
+        mae = mean_absolute_error(y_test, y_pred)
+        r2 = r2_score(y_test, y_pred)
+        mape = np.mean(np.abs((y_test - y_pred) / y_test)) * 100
+        
+        print(f"\n{model_name} Performance Metrics:")
+        print(f"RMSE: {rmse:.2f}")
+        print(f"MAE: {mae:.2f}")
+        print(f"R²: {r2:.3f}")
+        print(f"MAPE: {mape:.1f}%")
+
+class DeepLearningRULPredictor:
+    """Deep Learning approaches for RUL prediction"""
+    
+    def __init__(self, sequence_length=50):
+        self.sequence_length = sequence_length
+        self.model = None
+        self.scaler = None
+        
+    def prepare_sequences(self, features_df, target_col='rul'):
+        """Prepare sequential data for LSTM/GRU models"""
+        sequences_X = []
+        sequences_y = []
+        
+        # Group by bearing to maintain temporal consistency
+        for bearing in features_df['bearing'].unique():
+            bearing_data = features_df[features_df['bearing'] == bearing].sort_values('timestamp')
+            
+            # Select feature columns
+            exclude_cols = ['timestamp', 'file_index', 'channel', 'bearing', target_col]
+            feature_cols = [col for col in bearing_data.columns if col not in exclude_cols]
+            
+            X_bearing = bearing_data[feature_cols].fillna(0).values
+            y_bearing = bearing_data[target_col].values
+            
+            # Create sequences
+            for i in range(self.sequence_length, len(X_bearing)):
+                sequences_X.append(X_bearing[i-self.sequence_length:i])
+                sequences_y.append(y_bearing[i])
+        
+        return np.array(sequences_X), np.array(sequences_y)
+    
+    def create_lstm_model(self, input_shape):
+        """Create LSTM model for RUL prediction"""
+        from tensorflow.keras.models import Sequential
+        from tensorflow.keras.layers import LSTM, Dense, Dropout
+        from tensorflow.keras.optimizers import Adam
+        
+        model = Sequential([
+            LSTM(100, return_sequences=True, input_shape=input_shape),
+            Dropout(0.2),
+            LSTM(50, return_sequences=False),
+            Dropout(0.2),
+            Dense(25),
+            Dense(1)
+        ])
+        
+        model.compile(optimizer=Adam(learning_rate=0.001), 
+                     loss='mse', 
+                     metrics=['mae'])
+        
+        return model
+    
+    def train_deep_model(self, X, y, validation_split=0.2, epochs=100):
+        """Train deep learning model"""
+        from sklearn.preprocessing import MinMaxScaler
+        
+        # Scale features
+        self.scaler = MinMaxScaler()
+        n_samples, n_timesteps, n_features = X.shape
+        
+        # Reshape for scaling
+        X_reshaped = X.reshape(-1, n_features)
+        X_scaled = self.scaler.fit_transform(X_reshaped)
+        X_scaled = X_scaled.reshape(n_samples, n_timesteps, n_features)
+        
+        # Create and train model
+        self.model = self.create_lstm_model((n_timesteps, n_features))
+        
+        history = self.model.fit(
+            X_scaled, y,
+            validation_split=validation_split,
+            epochs=epochs,
+            batch_size=32,
+            verbose=1
+        )
+        
+        # Plot training history
+        plt.figure(figsize=(12, 4))
+        
+        plt.subplot(1, 2, 1)
+        plt.plot(history.history['loss'], label='Training Loss')
+        plt.plot(history.history['val_loss'], label='Validation Loss')
+        plt.title('Model Loss')
+        plt.xlabel('Epoch')
+        plt.ylabel('Loss')
+        plt.legend()
+        
+        plt.subplot(1, 2, 2)
+        plt.plot(history.history['mae'], label='Training MAE')
+        plt.plot(history.history['val_mae'], label='Validation MAE')
+        plt.title('Model MAE')
+        plt.xlabel('Epoch')
+        plt.ylabel('MAE')
+        plt.legend()
+        
+        plt.tight_layout()
+        plt.show()
+        
+        return history
+
+class BearingHealthMonitor:
+    """Real-time bearing health monitoring system"""
+    
+    def __init__(self, trained_model, scaler, feature_extractor):
+        self.model = trained_model
+        self.scaler = scaler
+        self.feature_extractor = feature_extractor
+        self.alert_threshold = 50  # RUL threshold for alerts
+        
+    def process_new_signal(self, signal_data):
+        """Process new vibration signal and predict RUL"""
+        # Extract features
+        features = self.feature_extractor.extract_comprehensive_features(signal_data)
+        feature_vector = np.array(list(features.values())).reshape(1, -1)
+        
+        # Scale features
+        feature_vector_scaled = self.scaler.transform(feature_vector)
+        
+        # Predict RUL
+        predicted_rul = self.model.predict(feature_vector_scaled)[0]
+        
+        # Determine health status
+        if predicted_rul > 100:
+            status = "HEALTHY"
+        elif predicted_rul > 50:
+            status = "MONITOR"
+        elif predicted_rul > 20:
+            status = "WARNING"
+        else:
+            status = "CRITICAL"
+        
+        return {
+            'predicted_rul': predicted_rul,
+            'health_status': status,
+            'features': features,
+            'alert': predicted_rul < self.alert_threshold
+        }
+    
+    def create_dashboard_data(self, recent_predictions, window_size=100):
+        """Prepare data for dashboard visualization"""
+        dashboard_data = {
+            'timestamps': [],
+            'rul_predictions': [],
+            'health_status': [],
+            'trend': 'stable'
+        }
+        
+        if len(recent_predictions) >= 2:
+            recent_rul = [p['predicted_rul'] for p in recent_predictions[-10:]]
+            if len(recent_rul) > 1:
+                trend_slope = np.polyfit(range(len(recent_rul)), recent_rul, 1)[0]
+                if trend_slope < -2:
+                    dashboard_data['trend'] = 'degrading'
+                elif trend_slope > 2:
+                    dashboard_data['trend'] = 'improving'
+        
+        return dashboard_data
+
+# Complete pipeline execution example
+def run_complete_pipeline(features_df):
+    """Run complete ML pipeline for bearing RUL prediction"""
+    print("🚀 COMPLETE BEARING RUL PREDICTION PIPELINE")
+    print("=" * 60)
+    
+    # Initialize pipeline
+    pipeline = BearingRULPipeline()
+    
+    # Step 1: Create RUL labels
+    print("\n📝 Step 1: Creating RUL labels...")
+    labeled_data = pipeline.create_rul_labels(features_df, method='health_indicator_based')
+    print(f"Created RUL labels for {labeled_data['bearing'].nunique()} bearings")
+    
+    # Step 2: Prepare features
+    print("\n🛠️ Step 2: Feature preparation...")
+    X, y, feature_names = pipeline.prepare_features(labeled_data)
+    
+    # Step 3: Feature selection
+    print("\n🎯 Step 3: Feature selection...")
+    selected_features = pipeline.feature_selection(X, y, method='correlation', k=30)
+    X_selected = X[selected_features]
+    
+    # Step 4: Model comparison
+    print("\n🏆 Step 4: Model comparison...")
+    models = pipeline.create_models()
+    cv_results = pipeline.time_series_cv_evaluation(X_selected, y, models)
+    
+    # Step 5: Plot results
+    print("\n📊 Step 5: Visualizing results...")
+    pipeline.plot_results_comparison(cv_results)
+    
+    # Step 6: Hyperparameter tuning for best model
+    best_model_name = min(cv_results.keys(), key=lambda k: cv_results[k]['rmse_mean'])
+    print(f"\n⚡ Step 6: Hyperparameter tuning for {best_model_name}...")
+    
+    if 'XGBoost' in best_model_name:
+        best_model, best_params = pipeline.hyperparameter_tuning(X_selected, y, 'xgboost')
+    else:
+        best_model, best_params = pipeline.hyperparameter_tuning(X_selected, y, 'random_forest')
+    
+    # Step 7: Train final model
+    print("\n🎓 Step 7: Training final model...")
+    feature_importance = pipeline.train_final_model(X_selected, y, best_model, selected_features)
+    
+    # Step 8: Final evaluation
+    print("\n📈 Step 8: Final model evaluation...")
+    # Use last 20% of data for testing
+    split_idx = int(0.8 * len(X_selected))
+    X_test = X_selected.iloc[split_idx:]
+    y_test = y.iloc[split_idx:]
+    
+    pipeline.plot_prediction_analysis(X_test, y_test, f'Final {best_model_name}')
+    
+    print("\n✅ Pipeline Complete!")
+    print("Next steps:")
+    print("- Deploy model for real-time monitoring")
+    print("- Set up alerting system")
+    print("- Create monitoring dashboard")
+    
+    return pipeline, feature_importance, cv_results
+
+if __name__ == "__main__":
+    print("Advanced ML Pipeline for Bearing RUL Prediction")
+    print("Key Features:")
+    print("- Multiple RUL labeling strategies")
+    print("- Advanced feature selection")
+    print("- Comprehensive model comparison")
+    print("- Hyperparameter optimization")
+    print("- Deep learning support (LSTM)")
+    print("- Real-time monitoring framework")
+    print("- Time series cross-validation")
+    
+    # Example usage:
+    # features_df = load_your_features_data()
+    # pipeline, importance, results = run_complete_pipeline(features_df)

@@ -1,0 +1,93 @@
+Predictive maintenance 
+
+Project 1: Predict the number of remaining operational cycles before failure for Turbofan engine
+
+Experimental Scenario
+Data sets consists of multiple multivariate time series. Each data set is further divided into training and test subsets. Each time series is from a different engine – i.e., the data can be considered to be from a fleet of engines of the same type. Each engine starts with different degrees of initial wear and manufacturing variation which is unknown to the user. This wear and variation is considered normal, i.e., it is not considered a fault condition. There are three operational settings that have a substantial effect on engine performance. These settings are also included in the data. The data is contaminated with sensor noise.
+The engine is operating normally at the start of each time series, and develops a fault at some point during the series. In the training set, the fault grows in magnitude until system failure. In the test set, the time series ends some time prior to system failure. The objective of the competition is to predict the number of remaining operational cycles before failure in the test set, i.e., the number of operational cycles after the last cycle that the engine will continue to operate. Also provided a vector of true Remaining Useful Life (RUL) values for the test data.
+The data are provided as a zip-compressed text file with 26 columns of numbers, separated by spaces. Each row is a snapshot of data taken during a single operational cycle, each column is a different variable. The columns correspond to:
+1)	unit number
+2)	time, in cycles
+3)	operational setting 1
+4)	operational setting 2
+5)	operational setting 3
+6)	sensor measurement  1
+7)	sensor measurement  2
+...
+26)	sensor measurement  26
+
+
+Data Set: FD001
+Train trajectories: 100
+Test trajectories: 100
+Conditions: ONE (Sea Level)
+Fault Modes: ONE (HPC Degradation)
+
+Data Set: FD002
+Train trajectories: 260
+Test trajectories: 259
+Conditions: SIX 
+Fault Modes: ONE (HPC Degradation)
+
+Data Set: FD003
+Train trajectories: 100
+Test trajectories: 100
+Conditions: ONE (Sea Level)
+Fault Modes: TWO (HPC Degradation, Fan Degradation)
+
+Data Set: FD004
+Train trajectories: 248
+Test trajectories: 249
+Conditions: SIX 
+Fault Modes: TWO (HPC Degradation, Fan Degradation)
+
+Data set Link:
+https://drive.google.com/file/d/1dgWM0KKOnoN9kVObbA-GahsgXPJBCT4c/view?usp=sharing 
+
+
+
+
+Project 2: Predict life time of a bearing in manufacturing industry
+Data Structure 
+Three (3) data sets are included in the data packet (IMS-Rexnord Bearing Data.zip). Each data set describes a test-to-failure experiment. Each data set consists of individual files that are 1-second vibration signal snapshots recorded at specific intervals. Each file consists of 20,480 points with the sampling rate set at 20 kHz. The file name indicates when the data was collected. Each record (row) in the data file is a data point. Data collection was facilitated by NI DAQ Card 6062E. Larger intervals of time stamps (showed in file names) indicate resumption of the experiment in the next working day. 
+
+Set No. 1: 
+Recording Duration: October 22, 2003 12:06:24 to November 25, 2003 23:39:56 
+No. of Files: 2,156 
+No. of Channels: 8 
+Channel Arrangement: Bearing 1 – Ch 1&2; Bearing 2 – Ch 3&4; 
+Bearing 3 – Ch 5&6; Bearing 4 – Ch 7&8. 
+File Recording Interval: Every 10 minutes (except the first 43 files were taken every 5 minutes) 
+File Format: ASCII 
+Description: At the end of the test-to-failure experiment, inner race defect occurred in bearing 3 and roller element defect in bearing 4. 
+
+Set No. 2: 
+Recording Duration: February 12, 2004 10:32:39 to February 19, 2004 06:22:39 
+No. of Files: 984 
+No. of Channels: 4 
+Channel Arrangement: Bearing 1 – Ch 1; Bearing2 – Ch 2; Bearing3 – Ch3; Bearing 4 – Ch 4. 
+File Recording Interval: Every 10 minutes 
+File Format: ASCII 
+Description: At the end of the test-to-failure experiment, outer race failure occurred in bearing 1. 
+
+Set No. 3 :
+Recording Duration: March 4, 2004 09:27:46 to April 4, 2004 19:01:57 
+No. of Files: 4,448 
+No. of Channels: 4 
+Channel Arrangement: Bearing1 – Ch 1; Bearing2 – Ch 2; Bearing3 – Ch3; Bearing4 – Ch4; 
+File Recording Interval: Every 10 minutes 
+File Format: ASCII 
+Description: At the end of the test-to-failure experiment, outer race failure occurred in bearing 3
+Data set Link:
+
+https://drive.google.com/file/d/12rV9AhpqbMivYCu4WVM7DhXpO1aO98k_/view?usp=sharing 
+
+
+
+Project 3: Predictive maintenance of Gearbox using vibration sensors
+Predictive maintenance allows manufacturers to lower maintenance costs, extend equipment life, reduce downtime and improve production quality by addressing problems before they cause equipment failures.
+Gearbox Fault Diagnosis Data set include the vibration dataset recorded by using SpectraQuest’s Gearbox Fault Diagnostics Simulator. Dataset has been recorded with the help of 4 vibration sensors placed in four different direction. Data set has been recorded under variation of load from '0' to '90' percent. Data set has been recorded in two different scenario: 
+1) Healthy condition and 
+2) Broken Tooth Condition
+Data set Link:
+https://drive.google.com/file/d/1nNNnjMPntlo5X0t_cif7cmlJhikCyWyP/view?usp=sharing
